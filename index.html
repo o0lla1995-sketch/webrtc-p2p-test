@@ -176,6 +176,7 @@
         $('sockText').textContent = 'انقطع اتصال الإشارة';
       });
       socket.on('test:joined', function (p) {
+        clearTimeout(joinTimeout);
         setDot('peerDot', 'wait');
         $('peerText').textContent = 'دخلت الغرفة — بانتظار الطرف الآخر…';
         log('joined room, socketId=' + p.socketId);
@@ -416,6 +417,7 @@
   // ---------- 5) controls ----------
   var room = '';
   function currentCode() { return room; }
+  var joinTimeout = null;
   $('joinBtn').addEventListener('click', function () {
     var code = $('roomCode').value.replace(/[^a-zA-Z0-9]/g, '');
     if (code.length < 3) { showErr('أدخل رمز غرفة من 3 أحرف على الأقل'); return; }
@@ -423,6 +425,13 @@
     showErr('');
     log('joining room: ' + code);
     socket.emit('test:join', { code: code });
+    clearTimeout(joinTimeout);
+    joinTimeout = setTimeout(function () {
+      if (!$('peerDot').className.includes('ok') && !$('peerText').textContent.includes('الطرف الآخر متصل')) {
+        setDot('peerDot', 'bad');
+        $('peerText').textContent = 'الخادم لم يؤكد دخول الغرفة — استخدم الوضع اليدوي بالأسفل (قد يكون خادم الإنتاج لم يُحدَّث بعد)';
+      }
+    }, 8000);
   });
 
   $('muteBtn').addEventListener('click', function () {
