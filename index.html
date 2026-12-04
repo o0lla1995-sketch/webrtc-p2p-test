@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>VidChat · اختبار اتصال WebRTC</title>
+<style>
+  :root{--bg:#0b1020;--card:#141a2e;--card2:#1b2240;--accent:#7c5cff;--accent2:#22d3ee;--text:#e8ecf8;--muted:#93a0c4;--green:#22c55e;--red:#ef4444;--gold:#e3b341}
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  body{background:linear-gradient(160deg,#0b1020,#141a2e 60%,#1b1233);color:var(--text);min-height:100vh;padding:16px}
+  .wrap{max-width:760px;margin:0 auto}
+  h1{font-size:19px;margin:6px 0 2px}
+  .sub{color:var(--muted);font-size:12.5px;line-height:1.7;margin-bottom:14px}
+  .card{background:var(--card);border:1px solid #232c4b;border-radius:16px;padding:16px;margin-top:12px}
+  .card h2{font-size:14.5px;margin-bottom:10px;color:var(--accent2)}
+  label{font-size:12.5px;color:var(--muted);display:block;margin:10px 0 5px}
+  input,select,textarea{width:100%;background:#0d1226;border:1px solid #2b3766;color:var(--text);border-radius:10px;padding:11px;font-size:14px}
+  textarea{font-size:11px;font-family:monospace;min-height:70px}
+  .row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+  .row>*{flex:1;min-width:130px}
+  button{cursor:pointer;border:0;border-radius:12px;padding:13px 18px;font-size:14.5px;font-weight:800;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));width:100%;margin-top:12px}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.ghost{background:#1d2647;border:1px solid #2b3766}
+  button.danger{background:linear-gradient(135deg,#dc2626,#f87171)}
+  button.mini{width:auto;margin:0;padding:9px 14px;font-size:12.5px}
+  .status{display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:10px;flex-wrap:wrap}
+  .dot{width:10px;height:10px;border-radius:50%;background:#64748b;flex:none}
+  .dot.ok{background:var(--green);box-shadow:0 0 10px rgba(34,197,94,.8)}
+  .dot.bad{background:var(--red)}
+  .dot.wait{background:var(--gold)}
+  .videos{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+  .videos video{flex:1;min-width:220px;width:100%;aspect-ratio:3/4;background:#060a16;border-radius:12px;border:1px solid #2b3766;object-fit:cover}
+  .videos .vid{position:relative;flex:1;min-width:220px}
+  .videos .tag{position:absolute;top:8px;inset-inline-start:8px;background:rgba(6,10,22,.7);border-radius:8px;padding:3px 9px;font-size:11px}
+  table{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:8px}
+  td,th{border:1px solid #232c4b;padding:6px 8px;text-align:start;color:var(--muted)}
+  th{color:var(--text);font-weight:700}
+  td b{color:var(--text)}
+  .log{background:#060a16;border:1px solid #232c4b;border-radius:10px;padding:10px;font-family:monospace;font-size:10.5px;color:#9fb0d8;max-height:180px;overflow:auto;line-height:1.7;direction:ltr;text-align:left;margin-top:10px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12.5px;margin-top:8px}
+  .kv{background:#0d1226;border:1px solid #232c4b;border-radius:9px;padding:8px 10px;display:flex;justify-content:space-between;gap:6px}
+  .kv span{color:var(--muted)}
+  .kv b{color:var(--text);font-weight:700;text-align:left;direction:ltr}
+  details{margin-top:10px}
+  summary{cursor:pointer;font-size:13px;color:var(--accent2)}
+  .pill{display:inline-block;background:#1d2647;color:var(--accent2);border-radius:999px;padding:4px 12px;font-size:11.5px;margin:3px 2px}
+  .hidden{display:none}
+  .err{color:var(--red);font-size:12px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>أداة اختبار اتصال WebRTC بين طرفين</h1>
+  <div class="sub">
+    افتح هذه الصفحة على جهازين (أو نافذتين)، أدخل نفس رمز الغرفة على الجهازين، وسيتم الاتصال مباشرة P2P:
+    الفيديو والصوت ينتقلان بين الجهازين مباشرة ولا يمران عبر الخادم. الخادم يُستخدم فقط لتبادل إشارة البدء (مثل التطبيق تمامًا).
+    إذا نجح الصوت والصورة هنا فالشبكة والبورتات سليمة 100% وسبب أي مشكلة في التطبيق يكون داخل التطبيق نفسه.
+  </div>
+
+  <!-- ============ 1) room pairing ============ -->
+  <div class="card">
+    <h2>1) الغرفة والاتصال</h2>
+    <div class="row">
+      <div>
+        <label>رمز الغرفة (نفس الرمز على الجهازين)</label>
+        <input id="roomCode" placeholder="مثال: test123" autocomplete="off">
+      </div>
+      <div>
+        <label>خوادم ICE</label>
+        <select id="iceMode">
+          <option value="all">الافتراضي: STUN + TURN (مثل التطبيق)</option>
+          <option value="stun">STUN فقط (بلا TURN)</option>
+          <option value="turn">TURN udp/tcp فقط</option>
+          <option value="turns443">TURN عبر TLS 443 فقط</option>
+        </select>
+      </div>
+      <div>
+        <label>الوسائط</label>
+        <select id="mediaMode">
+          <option value="av">صوت + فيديو</option>
+          <option value="a">صوت فقط</option>
+        </select>
+      </div>
+    </div>
+    <button id="joinBtn">دخول وبدء الاتصال تلقائيًا</button>
+    <div class="status" id="sockStatus"><span class="dot" id="sockDot"></span><span id="sockText">جارٍ تجهيز جلسة الاختبار…</span></div>
+    <div class="status" id="peerStatus"><span class="dot" id="peerDot"></span><span id="peerText">بانتظار الطرف الثاني (نفس رمز الغرفة)…</span></div>
+    <div class="err" id="errBox"></div>
+    <div class="status">
+      <button class="mini ghost" id="muteBtn" disabled>كتم الصوت</button>
+      <button class="mini ghost" id="camBtn" disabled>إيقاف الكاميرا</button>
+      <button class="mini ghost" id="restartBtn" disabled>إعادة ICE</button>
+      <button class="mini danger" id="hangBtn" disabled>إنهاء</button>
+    </div>
+  </div>
+
+  <!-- ============ 2) videos ============ -->
+  <div class="card hidden" id="videoCard">
+    <h2>2) البث المباشر</h2>
+    <div class="videos">
+      <div class="vid"><video id="localVideo" autoplay muted playsinline></video><div class="tag">أنت (محلي)</div></div>
+      <div class="vid"><video id="remoteVideo" autoplay playsinline></video><div class="tag">الطرف الآخر (عن بُعد)</div></div>
+    </div>
+    <div style="margin-top:8px"><span class="pill" id="remoteAudioPill">الصوت الوارد: —</span></div>
+  </div>
+
+  <!-- ============ 3) diagnostics ============ -->
+  <div class="card hidden" id="diagCard">
+    <h2>3) القياسات الحية</h2>
+    <div class="grid">
+      <div class="kv"><span>حالة الاتصال</span><b id="mConn">—</b></div>
+      <div class="kv"><span>حالة ICE</span><b id="mIce">—</b></div>
+      <div class="kv"><span>RTT (زمن الذهاب)</span><b id="mRtt">—</b></div>
+      <div class="kv"><span>فقد الحزم</span><b id="mLost">—</b></div>
+      <div class="kv"><span>فيديو وارد</span><b id="mVIn">—</b></div>
+      <div class="kv"><span>صوت وارد</span><b id="mAIn">—</b></div>
+      <div class="kv"><span>فيديو صادر</span><b id="mVOut">—</b></div>
+      <div class="kv"><span>صوت صادر</span><b id="mAOut">—</b></div>
+      <div class="kv"><span>DataChannel RTT</span><b id="mDcRtt">—</b></div>
+      <div class="kv"><span>عدد مرشحي ICE</span><b id="mCand">0</b></div>
+    </div>
+    <table id="pairTable" class="hidden">
+      <thead><tr><th>الدور</th><th>النوع</th><th>العنوان:Port</th><th>بروتوكول</th></tr></thead>
+      <tbody id="pairBody"></tbody>
+    </table>
+    <div class="log" id="log"></div>
+    <details>
+      <summary>الوضع اليدوي (بدون خادم إطلاقًا) — للاختبار النقي بين نافذتين</summary>
+      <div class="card" style="margin-top:10px;background:#0d1226">
+        <button class="mini" id="manOfferBtn">إنشاء Offer (النافذة أ)</button>
+        <textarea id="manLocalSdp" placeholder="SDP المحلي — انسخه إلى النافذة الأخرى"></textarea>
+        <label>الصق SDP القادم من النافذة الأخرى هنا ثم اضغط تطبيق</label>
+        <textarea id="manRemoteSdp" placeholder="SDP البعيد"></textarea>
+        <button class="mini ghost" id="manApplyBtn">تطبيق SDP البعيد</button>
+      </div>
+    </details>
+  </div>
+</div>
+
+<script>window.WEBTEST_API_BASE = "https://vidchat-api.130.61.171.201.sslip.io";</script>
+<script src="https://vidchat-api.130.61.171.201.sslip.io/socket.io/socket.io.js"></script>
+<script>
+(function () {
+  'use strict';
+  var API = window.WEBTEST_API_BASE || location.origin;
+  var $ = function (id) { return document.getElementById(id); };
+  var logEl = $('log');
+  function log(msg) {
+    var t = new Date().toISOString().slice(11, 19);
+    logEl.textContent = '[' + t + '] ' + msg + '\n' + logEl.textContent;
+  }
+  function showErr(m) { $('errBox').textContent = m || ''; }
+  function setDot(dotId, cls) { $('' + dotId).className = 'dot ' + cls; }
+
+  // ---------- 1) guest session + socket ----------
+  var socket = null;
+  var myRole = null; // 'A' offerer, 'B' answerer
+
+  function initSession() {
+    // Register a throwaway guest (reuses the REAL production auth path).
+    var email = 'webtest_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8) + '@vidchat.test';
+    fetch(API + '/api/v1/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, password: 'Wt' + Math.random().toString(36).slice(2) + '9x', gender: 'MALE', country: 'US' })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.token) throw new Error(j && j.error && j.error.message || 'register failed');
+      socket = io(API, { auth: { token: j.token }, transports: ['websocket'] });
+      socket.on('connect', function () {
+        setDot('sockDot', 'ok');
+        $('sockText').textContent = 'جلسة الإشارة متصلة (' + socket.id.slice(0, 6) + '…)';
+        $('joinBtn').disabled = false;
+      });
+      socket.on('disconnect', function () {
+        setDot('sockDot', 'bad');
+        $('sockText').textContent = 'انقطع اتصال الإشارة';
+      });
+      socket.on('test:joined', function (p) {
+        setDot('peerDot', 'wait');
+        $('peerText').textContent = 'دخلت الغرفة — بانتظار الطرف الآخر…';
+        log('joined room, socketId=' + p.socketId);
+      });
+      socket.on('test:peer-joined', function () {
+        // I joined FIRST -> I am side A (offerer). Auto-negotiate now.
+        myRole = 'A';
+        setDot('peerDot', 'ok');
+        $('peerText').textContent = 'الطرف الآخر متصل — أنت الطرف أ (المُبادئ)';
+        log('peer joined -> starting negotiation as offerer');
+        startCall();
+      });
+      socket.on('test:peer-left', function () {
+        setDot('peerDot', 'wait');
+        $('peerText').textContent = 'غادر الطرف الآخر الغرفة';
+        log('peer left');
+      });
+      socket.on('test:signal', onSignal);
+      socket.on('test:error', function (e) { log('server error: ' + (e && e.message)); });
+    }).catch(function (e) {
+      setDot('sockDot', 'bad');
+      $('sockText').textContent = 'فشل تجهيز الجلسة: ' + e.message;
+    });
+  }
+
+  // ---------- 2) ICE servers ----------
+  var ICE_SETS = {
+    all: null, // filled from /api/v1/meta/turn (STUN+TURN, like the app)
+    stun: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }],
+    turn: null,
+    turns443: null
+  };
+  fetch(API + '/api/v1/meta/turn').then(function (r) { return r.json(); }).then(function (j) {
+    var all = j.iceServers || [];
+    ICE_SETS.all = all;
+    ICE_SETS.turn = all.filter(function (s) { return (s.urls || []).join(',').indexOf('turn:130') >= 0 && String(s.urls).indexOf('turns:') < 0; });
+    ICE_SETS.turns443 = all.filter(function (s) { return String(s.urls).indexOf('turns:') >= 0; });
+    log('ICE servers loaded: ' + all.length + ' entries');
+  }).catch(function (e) { log('meta/turn failed: ' + e.message); });
+
+  function currentIceServers() {
+    var mode = $('iceMode').value;
+    var set = ICE_SETS[mode];
+    if (!set || set.length === 0) {
+      log('ICE set "' + mode + '" not loaded yet - falling back to STUN');
+      return ICE_SETS.stun;
+    }
+    return set;
+  }
+
+  // ---------- 3) peer connection ----------
+  var pc = null, localStream = null, dc = null, dcSendTimer = null;
+  var statsTimer = null, candidates = 0, lastBytes = {};
+  var manualMode = false;
+
+  function buildPc() {
+    var servers = currentIceServers();
+    log('creating RTCPeerConnection with ' + servers.length + ' ICE entries');
+    var p = new RTCPeerConnection({ iceServers: servers, bundlePolicy: 'max-bundle' });
+
+    p.addEventListener('icecandidate', function (e) {
+      if (e.candidate) {
+        candidates++;
+        $('mCand').textContent = candidates;
+        var c = e.candidate;
+        var type = (c.candidate || '').split(' ')[7] || '?';
+        log('ICE: ' + type + ' ' + c.protocol + ' ' + (c.address || '') + ':' + c.port);
+        if (!manualMode) emitSignal({ kind: 'ice', candidate: { candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex } });
+      }
+    });
+    p.addEventListener('track', function (e) {
+      var streams = e.streams || [];
+      if (streams[0] && $('remoteVideo').srcObject !== streams[0]) {
+        $('remoteVideo').srcObject = streams[0];
+        streams[0].getTracks().forEach(function (t) { log('remote track: ' + t.kind); });
+        var v = $('remoteVideo');
+        v.play().catch(function () {});
+      }
+      $('remoteAudioPill').textContent = 'الصوت الوارد: ' + (e.track && e.track.kind === 'audio' ? 'مفعّل' : '—');
+    });
+    p.addEventListener('connectionstatechange', function () {
+      log('connectionState=' + p.connectionState);
+      $('mConn').textContent = p.connectionState;
+      if (p.connectionState === 'failed') log('*** CONNECTION FAILED - راجع نوع المرشحين المختارين أدناه ***');
+    });
+    p.addEventListener('iceconnectionstatechange', function () {
+      $('mIce').textContent = p.iceConnectionState;
+    });
+    p.addEventListener('datachannel', function (e) {
+      wireDc(e.channel);
+    });
+    return p;
+  }
+
+  function wireDc(channel) {
+    dc = channel;
+    dc.addEventListener('open', function () {
+      log('datachannel open');
+      clearInterval(dcSendTimer);
+      dcSendTimer = setInterval(function () {
+        if (dc && dc.readyState === 'open') {
+          dc.send(JSON.stringify({ t: Date.now() }));
+        }
+      }, 2000);
+    });
+    dc.addEventListener('message', function (ev) {
+      try {
+        var m = JSON.parse(ev.data);
+        if (m.t) $('mDcRtt').textContent = (Date.now() - m.t) + ' ms';
+      } catch (e) {}
+    });
+  }
+
+  async function getMedia() {
+    var wantVideo = $('mediaMode').value === 'av';
+    if (localStream) localStream.getTracks().forEach(function (t) { t.stop(); });
+    localStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: wantVideo ? { facingMode: 'user', width: 640, height: 480, frameRate: 30 } : false
+    });
+    $('localVideo').srcObject = localStream;
+    return localStream;
+  }
+
+  function emitSignal(data) {
+    if (manualMode) return;
+    socket.emit('test:signal', { code: currentCode(), data: data });
+  }
+
+  async function startCall() {
+    try {
+      showErr('');
+      $('videoCard').classList.remove('hidden');
+      $('diagCard').classList.remove('hidden');
+      $('muteBtn').disabled = false; $('camBtn').disabled = false; $('hangBtn').disabled = false;
+      pc = buildPc();
+      wireDc(pc.createDataChannel('echo'));
+      var stream = await getMedia();
+      stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+      if (myRole === 'A') {
+        var offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        log('offer created, sending…');
+        emitSignal({ kind: 'offer', sdp: pc.localDescription });
+      }
+      startStats();
+    } catch (e) {
+      showErr('خطأ: ' + e.message);
+      log('startCall error: ' + e.message);
+    }
+  }
+
+  async function onSignal(data) {
+    try {
+      if (data.kind === 'offer') {
+        // I joined SECOND -> I am side B (answerer).
+        if (!pc) {
+          myRole = 'B';
+          $('videoCard').classList.remove('hidden');
+          $('diagCard').classList.remove('hidden');
+          $('muteBtn').disabled = false; $('camBtn').disabled = false; $('hangBtn').disabled = false;
+          pc = buildPc();
+          var stream = await getMedia();
+          stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+          startStats();
+        }
+        await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+        var answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        log('answer created, sending…');
+        emitSignal({ kind: 'answer', sdp: pc.localDescription });
+      } else if (data.kind === 'answer') {
+        if (pc && pc.signalingState !== 'stable') {
+          await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+          log('remote answer applied');
+        }
+      } else if (data.kind === 'ice' && data.candidate) {
+        if (pc) {
+          await pc.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(function (e) {
+            log('addIceCandidate failed: ' + e.message);
+          });
+        }
+      }
+    } catch (e) {
+      log('signal error: ' + e.message);
+    }
+  }
+
+  // ---------- 4) stats loop ----------
+  function startStats() {
+    clearInterval(statsTimer);
+    statsTimer = setInterval(async function () {
+      if (!pc) return;
+      try {
+        var report = await pc.getStats();
+        var vIn = 0, aIn = 0, vOut = 0, aOut = 0, lost = 0, rtt = null;
+        var pair = null, localCand = null, remoteCand = null;
+        report.forEach(function (s) {
+          if (s.type === 'inbound-rtp' && !s.isRemote) {
+            if (s.kind === 'video') vIn = s.bytesReceived;
+            if (s.kind === 'audio') aIn = s.bytesReceived;
+            lost += (s.packetsLost || 0);
+          }
+          if (s.type === 'outbound-rtp') {
+            if (s.kind === 'video') vOut = s.bytesSent;
+            if (s.kind === 'audio') aOut = s.bytesSent;
+          }
+          if (s.type === 'candidate-pair' && (s.selected || s.nominated || s.state === 'succeeded') && s.localCandidateId) {
+            pair = s;
+          }
+          if (s.type === 'local-candidate') localCand = localCand || {};
+          if (s.type === 'local-candidate' && pair && s.id === pair.localCandidateId) localCand = s;
+          if (s.type === 'remote-candidate' && pair && s.id === pair.remoteCandidateId) remoteCand = s;
+        });
+        if (pair && pair.currentRoundTripTime != null) rtt = Math.round(pair.currentRoundTripTime * 1000);
+        $('mRtt').textContent = rtt != null ? rtt + ' ms' : '—';
+        $('mLost').textContent = lost;
+        $('mVIn').textContent = fmtBytes(vIn);
+        $('mAIn').textContent = fmtBytes(aIn);
+        $('mVOut').textContent = fmtBytes(vOut);
+        $('mAOut').textContent = fmtBytes(aOut);
+        if (pair && localCand && remoteCand) {
+          $('pairTable').classList.remove('hidden');
+          $('pairBody').innerHTML =
+            '<tr><td>محلي</td><td><b>' + esc(localCand.candidateType) + '</b>' + (localCand.relayProtocol ? ' (' + esc(localCand.relayProtocol) + ')' : '') + '</td><td>' + esc((localCand.address || '') + ':' + (localCand.port || '')) + '</td><td>' + esc(localCand.protocol || '') + '</td></tr>' +
+            '<tr><td>بعيد</td><td><b>' + esc(remoteCand.candidateType) + '</b>' + (remoteCand.relayProtocol ? ' (' + esc(remoteCand.relayProtocol) + ')' : '') + '</td><td>' + esc((remoteCand.address || '') + ':' + (remoteCand.port || '')) + '</td><td>' + esc(remoteCand.protocol || '') + '</td></tr>';
+        }
+      } catch (e) {}
+    }, 1000);
+  }
+  function fmtBytes(b) {
+    if (!b) return '0';
+    if (b > 1048576) return (b / 1048576).toFixed(2) + ' MB';
+    if (b > 1024) return (b / 1024).toFixed(1) + ' KB';
+    return b + ' B';
+  }
+
+  // ---------- 5) controls ----------
+  var room = '';
+  function currentCode() { return room; }
+  $('joinBtn').addEventListener('click', function () {
+    var code = $('roomCode').value.replace(/[^a-zA-Z0-9]/g, '');
+    if (code.length < 3) { showErr('أدخل رمز غرفة من 3 أحرف على الأقل'); return; }
+    room = code;
+    showErr('');
+    log('joining room: ' + code);
+    socket.emit('test:join', { code: code });
+  });
+
+  $('muteBtn').addEventListener('click', function () {
+    if (!localStream) return;
+    var t = localStream.getAudioTracks()[0];
+    if (t) { t.enabled = !t.enabled; this.textContent = t.enabled ? 'كتم الصوت' : 'إلغاء الكتم'; }
+  });
+  $('camBtn').addEventListener('click', function () {
+    if (!localStream) return;
+    var t = localStream.getVideoTracks()[0];
+    if (t) { t.enabled = !t.enabled; this.textContent = t.enabled ? 'إيقاف الكاميرا' : 'تشغيل الكاميرا'; }
+  });
+  $('restartBtn').addEventListener('click', function () {
+    if (!pc) return;
+    log('ICE restart requested');
+    pc.restartIce && pc.restartIce();
+  });
+  $('hangBtn').addEventListener('click', function () {
+    cleanup();
+  });
+
+  function cleanup() {
+    clearInterval(statsTimer); clearInterval(dcSendTimer);
+    if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+    if (localStream) { localStream.getTracks().forEach(function (t) { t.stop(); }); localStream = null; }
+    $('remoteVideo').srcObject = null; $('localVideo').srcObject = null;
+    $('mConn').textContent = '—'; $('mIce').textContent = '—';
+    log('call closed');
+    candidates = 0; $('mCand').textContent = '0';
+  }
+
+  // ---------- 6) manual mode ----------
+  var manPc = null;
+  $('manOfferBtn').addEventListener('click', async function () {
+    try {
+      manualMode = true;
+      $('videoCard').classList.remove('hidden');
+      $('diagCard').classList.remove('hidden');
+      manPc = buildPc();
+      wireDc(manPc.createDataChannel('echo'));
+      var stream = await getMedia();
+      stream.getTracks().forEach(function (t) { manPc.addTrack(t, stream); });
+      var offer = await manPc.createOffer();
+      await manPc.setLocalDescription(offer);
+      // Wait for ICE gathering to finish so the copied SDP is complete.
+      await new Promise(function (res) {
+        if (manPc.iceGatheringState === 'complete') return res();
+        var t = setTimeout(res, 4000);
+        manPc.addEventListener('icegatheringstatechange', function () {
+          if (manPc.iceGatheringState === 'complete') { clearTimeout(t); res(); }
+        });
+      });
+      $('manLocalSdp').value = JSON.stringify(manPc.localDescription);
+      startStats();
+      log('manual offer ready (copy it)');
+    } catch (e) { showErr(e.message); }
+  });
+  $('manApplyBtn').addEventListener('click', async function () {
+    try {
+      var remote = JSON.parse($('manRemoteSdp').value);
+      if (remote.type === 'offer') {
+        manualMode = true;
+        $('videoCard').classList.remove('hidden');
+        $('diagCard').classList.remove('hidden');
+        if (!manPc) {
+          manPc = buildPc();
+          var stream = await getMedia();
+          stream.getTracks().forEach(function (t) { manPc.addTrack(t, stream); });
+          startStats();
+        }
+        await manPc.setRemoteDescription(new RTCSessionDescription(remote));
+        var answer = await manPc.createAnswer();
+        await manPc.setLocalDescription(answer);
+        await new Promise(function (res) {
+          if (manPc.iceGatheringState === 'complete') return res();
+          var t = setTimeout(res, 4000);
+          manPc.addEventListener('icegatheringstatechange', function () {
+            if (manPc.iceGatheringState === 'complete') { clearTimeout(t); res(); }
+          });
+        });
+        $('manLocalSdp').value = JSON.stringify(manPc.localDescription);
+        log('manual answer ready (copy it back)');
+      } else if (remote.type === 'answer' && manPc) {
+        await manPc.setRemoteDescription(new RTCSessionDescription(remote));
+        log('manual answer applied');
+      }
+    } catch (e) { showErr('manual mode: ' + e.message); }
+  });
+
+  initSession();
+})();
+</script>
+</body>
+</html>
